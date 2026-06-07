@@ -1,64 +1,70 @@
-const express = require('express');
-const db = require('../db');
-const dayjs = require('dayjs');
-const { authenticateToken, applyDataScope } = require('../middleware/auth');
+const express = require("express");
+const db = require("../db");
+const dayjs = require("dayjs");
+const { authenticateToken, applyDataScope } = require("../middleware/auth");
 
 const router = express.Router();
 
-router.get('/case-trend', authenticateToken, applyDataScope, (req, res) => {
+router.get("/case-trend", authenticateToken, applyDataScope, (req, res) => {
   const { months = 12 } = req.query;
-  let courtFilter = '';
+  let courtFilter = "";
   const params = [months];
 
-  if (req.dataScope.type === 'court') {
-    courtFilter = 'AND courtId = ?';
+  if (req.dataScope.type === "court") {
+    courtFilter = "AND courtId = ?";
     params.push(req.dataScope.courtId);
-  } else if (req.dataScope.type === 'none') {
+  } else if (req.dataScope.type === "none") {
     return res.json([]);
   }
 
-  const data = db.prepare(`
+  const data = db
+    .prepare(
+      `
     SELECT 
       strftime('%Y-%m', filingDate) as month,
-      type,
-      COUNT(*) as count
+      COUNT(*) as filed,
+      SUM(CASE WHEN status IN ('completed', 'closed') THEN 1 ELSE 0 END) as closed
     FROM cases
     WHERE filingDate >= date('now', '-' || ? || ' months')
       ${courtFilter}
-    GROUP BY strftime('%Y-%m', filingDate), type
-    ORDER BY month ASC, count DESC
-  `).all(...params);
+    GROUP BY strftime('%Y-%m', filingDate)
+    ORDER BY month ASC
+  `,
+    )
+    .all(...params);
 
   const result = [];
   for (let i = months - 1; i >= 0; i--) {
-    const month = dayjs().subtract(i, 'month').format('YYYY-MM');
-    const monthData = data.filter(d => d.month === month);
-    const types = {};
-    monthData.forEach(d => {
-      types[d.type] = d.count;
-    });
+    const month = dayjs().subtract(i, "month").format("YYYY-MM");
+    const monthData = data.find((d) => d.month === month);
     result.push({
       month,
-      ...types,
-      total: monthData.reduce((sum, d) => sum + d.count, 0)
+      filed: monthData ? monthData.filed : 0,
+      closed: monthData ? monthData.closed : 0,
     });
   }
 
   res.json(result);
 });
 
-router.get('/case-type-distribution', authenticateToken, applyDataScope, (req, res) => {
-  let courtFilter = '';
-  const params = [];
+router.get(
+  "/case-type-distribution",
+  authenticateToken,
+  applyDataScope,
+  (req, res) => {
+    let courtFilter = "";
+    const params = [];
 
-  if (req.dataScope.type === 'court') {
-    courtFilter = 'AND courtId = ?';
-    params.push(req.dataScope.courtId);
-  } else if (req.dataScope.type === 'none') {
-    return res.json([]);
-  }
+    if (req.dataScope.type === "court") {
+      courtFilter = "AND courtId = ?";
+      params.push(req.dataScope.courtId);
+    } else if (req.dataScope.type === "none") {
+      return res.json([]);
+    }
 
-  const data = db.prepare(`
+    const data = db
+      .prepare(
+        `
     SELECT 
       type,
       COUNT(*) as count,
@@ -67,43 +73,43 @@ router.get('/case-type-distribution', authenticateToken, applyDataScope, (req, r
     WHERE 1=1 ${courtFilter}
     GROUP BY type
     ORDER BY count DESC
-  `).all(...params);
+  `,
+      )
+      .all(...params);
 
-  res.json(data);
-});
+    res.json(data);
+  },
+);
 
-router.get('/restoration-analysis', authenticateToken, applyDataScope, (req, res) => {
-  let courtFilter = '';
-  const params = [];
+router.get(
+  "/restoration-analysis",
+  authenticateToken,
+  applyDataScope,
+  (req, res) => {
+    let courtFilter = "";
+    const params = [];
 
-  if (req.dataScope.type === 'court') {
-    courtFilter = 'AND c.courtId = ?';
-    params.push(req.dataScope.courtId);
-  } else if (req.dataScope.type === 'none') {
-    return res.json({
-      byType: [],
-      byStatus: [],
-      totalAmount: 0,
-      paidAmount: 0,
-      paymentRate: 0,
-      completionRate: 0
-    });
-  }
+    if (req.dataScope.type === "court") {
+      courtFilter = "AND c.courtId = ?";
+      params.push(req.dataScope.courtId);
+    } else if (req.dataScope.type === "none") {
+      return res.json({
+        total: 0,
+        pending: 0,
+        inProgress: 0,
+        completed: 0,
+        overdue: 0,
+        verified: 0,
+        totalAmount: 0,
+        paidAmount: 0,
+        paymentRate: 0,
+        completionRate: 0,
+      });
+    }
 
-  const byType = db.prepare(`
-    SELECT 
-      r.type,
-      COUNT(*) as count,
-      SUM(r.amount) as totalAmount,
-      SUM(r.paidAmount) as paidAmount
-    FROM restorations r
-    LEFT JOIN cases c ON r.caseId = c.id
-    WHERE 1=1 ${courtFilter}
-    GROUP BY r.type
-    ORDER BY count DESC
-  `).all(...params);
-
-  const byStatus = db.prepare(`
+    const statusCounts = db
+      .prepare(
+        `
     SELECT 
       r.status,
       COUNT(*) as count
@@ -111,10 +117,18 @@ router.get('/restoration-analysis', authenticateToken, applyDataScope, (req, res
     LEFT JOIN cases c ON r.caseId = c.id
     WHERE 1=1 ${courtFilter}
     GROUP BY r.status
-    ORDER BY count DESC
-  `).all(...params);
+  `,
+      )
+      .all(...params);
 
-  const totals = db.prepare(`
+    const statusMap = {};
+    statusCounts.forEach(s => {
+      statusMap[s.status] = s.count;
+    });
+
+    const totals = db
+      .prepare(
+        `
     SELECT 
       COUNT(*) as total,
       SUM(r.amount) as totalAmount,
@@ -123,22 +137,37 @@ router.get('/restoration-analysis', authenticateToken, applyDataScope, (req, res
     FROM restorations r
     LEFT JOIN cases c ON r.caseId = c.id
     WHERE 1=1 ${courtFilter}
-  `).get(...params);
+  `,
+      )
+      .get(...params);
 
-  res.json({
-    byType,
-    byStatus,
-    totalAmount: totals.totalAmount || 0,
-    paidAmount: totals.paidAmount || 0,
-    paymentRate: totals.totalAmount > 0 ? Math.round((totals.paidAmount / totals.totalAmount) * 100) : 0,
-    completionRate: totals.total > 0 ? Math.round((totals.completed / totals.total) * 100) : 0
-  });
-});
+    res.json({
+      total: totals.total || 0,
+      pending: statusMap.pending || 0,
+      inProgress: statusMap.in_progress || 0,
+      completed: statusMap.completed || 0,
+      overdue: statusMap.overdue || 0,
+      verified: statusMap.verified || 0,
+      totalAmount: Math.round((totals.totalAmount || 0) * 100) / 100,
+      paidAmount: Math.round((totals.paidAmount || 0) * 100) / 100,
+      paymentRate:
+        totals.totalAmount > 0
+          ? Math.round((totals.paidAmount / totals.totalAmount) * 100)
+          : 0,
+      completionRate:
+        totals.total > 0
+          ? Math.round((totals.completed / totals.total) * 100)
+          : 0,
+    });
+  },
+);
 
-router.get('/cross-region-summary', authenticateToken, (req, res) => {
+router.get("/cross-region-summary", authenticateToken, (req, res) => {
   const { months = 6 } = req.query;
 
-  const bySource = db.prepare(`
+  const bySource = db
+    .prepare(
+      `
     SELECT 
       source,
       sourceDepartment,
@@ -155,52 +184,53 @@ router.get('/cross-region-summary', authenticateToken, (req, res) => {
     WHERE submittedAt >= date('now', '-' || ? || ' months')
     GROUP BY source, sourceDepartment
     ORDER BY total DESC
-  `).all(months);
+  `,
+    )
+    .all(months);
 
-  const monthlyTrend = db.prepare(`
-    SELECT 
-      strftime('%Y-%m', submittedAt) as month,
-      COUNT(*) as total,
-      SUM(CASE WHEN status = 'filed' THEN 1 ELSE 0 END) as filed
-    FROM clues
-    WHERE submittedAt >= date('now', '-' || ? || ' months')
-    GROUP BY strftime('%Y-%m', submittedAt)
-    ORDER BY month ASC
-  `).all(months);
+  const result = bySource.map((item, index) => ({
+    id: index + 1,
+    fromDept: item.sourceDepartment || item.source,
+    toDept: "法院",
+    count: item.total,
+    filedCount: item.filed,
+    filedRate: item.filingRate / 100,
+  }));
 
-  res.json({
-    bySource,
-    monthlyTrend,
-    total: bySource.reduce((sum, b) => sum + b.total, 0),
-    filed: bySource.reduce((sum, b) => sum + b.filed, 0)
-  });
+  res.json(result);
 });
 
-router.get('/court-performance', authenticateToken, applyDataScope, (req, res) => {
-  let courtFilter = '';
-  const params = [];
+router.get(
+  "/court-performance",
+  authenticateToken,
+  applyDataScope,
+  (req, res) => {
+    let courtFilter = "";
+    const params = [];
 
-  if (req.dataScope.type === 'court') {
-    courtFilter = 'AND c.courtId = ?';
-    params.push(req.dataScope.courtId);
-  } else if (req.dataScope.type === 'none') {
-    return res.json([]);
-  }
+    if (req.dataScope.type === "court") {
+      courtFilter = "AND c.courtId = ?";
+      params.push(req.dataScope.courtId);
+    } else if (req.dataScope.type === "none") {
+      return res.json([]);
+    }
 
-  const data = db.prepare(`
+    const data = db
+      .prepare(
+        `
     SELECT 
       court.id,
-      court.name,
-      court.type,
+      court.name as courtName,
+      court.type as courtType,
       court.region,
-      COUNT(c.id) as totalCases,
-      SUM(CASE WHEN c.status IN ('completed', 'closed') THEN 1 ELSE 0 END) as completedCases,
+      COUNT(c.id) as filedCount,
+      SUM(CASE WHEN c.status IN ('completed', 'closed') THEN 1 ELSE 0 END) as closedCount,
       ROUND(
         CASE WHEN COUNT(c.id) > 0 
         THEN SUM(CASE WHEN c.status IN ('completed', 'closed') THEN 1 ELSE 0 END) * 100.0 / COUNT(c.id)
         ELSE 0 END,
         2
-      ) as completionRate,
+      ) as closeRate,
       COUNT(r.id) as totalRestorations,
       SUM(CASE WHEN r.status IN ('completed', 'verified') THEN 1 ELSE 0 END) as completedRestorations,
       ROUND(
@@ -214,14 +244,25 @@ router.get('/court-performance', authenticateToken, applyDataScope, (req, res) =
     LEFT JOIN restorations r ON c.id = r.caseId
     WHERE 1=1 ${courtFilter}
     GROUP BY court.id
-    ORDER BY totalCases DESC
-  `).all(...params);
+    ORDER BY filedCount DESC
+  `,
+      )
+      .all(...params);
 
-  res.json(data);
-});
+    const result = data.map(item => ({
+      ...item,
+      closeRate: item.closeRate / 100,
+      restorationRate: item.restorationRate / 100,
+    }));
 
-router.get('/protection-coverage', authenticateToken, (req, res) => {
-  const byType = db.prepare(`
+    res.json(result);
+  },
+);
+
+router.get("/protection-coverage", authenticateToken, (req, res) => {
+  const byType = db
+    .prepare(
+      `
     SELECT 
       type,
       level,
@@ -230,9 +271,13 @@ router.get('/protection-coverage', authenticateToken, (req, res) => {
     FROM protection_objects
     GROUP BY type, level
     ORDER BY type, level
-  `).all();
+  `,
+    )
+    .all();
 
-  const byRegion = db.prepare(`
+  const byRegion = db
+    .prepare(
+      `
     SELECT 
       region,
       COUNT(*) as count,
@@ -240,15 +285,21 @@ router.get('/protection-coverage', authenticateToken, (req, res) => {
     FROM protection_objects
     GROUP BY region
     ORDER BY count DESC
-  `).all();
+  `,
+    )
+    .all();
 
-  const byStatus = db.prepare(`
+  const byStatus = db
+    .prepare(
+      `
     SELECT 
       status,
       COUNT(*) as count
     FROM protection_objects
     GROUP BY status
-  `).all();
+  `,
+    )
+    .all();
 
   res.json({ byType, byRegion, byStatus });
 });

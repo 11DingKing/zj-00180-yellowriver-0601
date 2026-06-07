@@ -188,8 +188,16 @@ function Statistics() {
 
   const getRestorationOption = () => {
     if (!restorationAnalysis) return {};
-    const { total, completed, inProgress, overdue, totalAmount, paidAmount } =
-      restorationAnalysis;
+    const {
+      total,
+      pending,
+      inProgress,
+      completed,
+      overdue,
+      verified,
+      totalAmount,
+      paidAmount,
+    } = restorationAnalysis;
 
     return {
       tooltip: {
@@ -390,7 +398,7 @@ function Statistics() {
             <Card>
               <Statistic
                 title="修复履行率"
-                value={restorationAnalysis.completionRate * 100}
+                value={restorationAnalysis.completionRate}
                 precision={1}
                 suffix="%"
                 valueStyle={{ color: "#52c41a" }}
