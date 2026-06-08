@@ -2,65 +2,74 @@ const express = require("express");
 const db = require("../db");
 const dayjs = require("dayjs");
 const { authenticateToken, applyDataScope } = require("../middleware/auth");
+const { buildDataScopeFilter } = require("../utils/dataScope");
 
 const router = express.Router();
 
-router.get("/case-trend", authenticateToken, applyDataScope, (req, res) => {
-  const { months = 12 } = req.query;
-  let courtFilter = "";
-  const params = [months];
+router.get(
+  "/case-trend",
+  authenticateToken,
+  applyDataScope,
+  (req, res) => {
+    const { months = 12 } = req.query;
 
-  if (req.dataScope.type === "court") {
-    courtFilter = "AND courtId = ?";
-    params.push(req.dataScope.courtId);
-  } else if (req.dataScope.type === "none") {
-    return res.json([]);
-  }
+    const scope = buildDataScopeFilter(req, {
+      courtField: "courtId",
+      tableAlias: "",
+    });
 
-  const data = db
-    .prepare(
-      `
+    if (scope.isNone) {
+      return res.json([]);
+    }
+
+    const params = [months, ...scope.params];
+
+    const data = db
+      .prepare(
+        `
     SELECT 
       strftime('%Y-%m', filingDate) as month,
       COUNT(*) as filed,
       SUM(CASE WHEN status IN ('completed', 'closed') THEN 1 ELSE 0 END) as closed
     FROM cases
     WHERE filingDate >= date('now', '-' || ? || ' months')
-      ${courtFilter}
+      ${scope.sql}
     GROUP BY strftime('%Y-%m', filingDate)
     ORDER BY month ASC
-  `,
-    )
-    .all(...params);
+  `
+      )
+      .all(...params);
 
-  const result = [];
-  for (let i = months - 1; i >= 0; i--) {
-    const month = dayjs().subtract(i, "month").format("YYYY-MM");
-    const monthData = data.find((d) => d.month === month);
-    result.push({
-      month,
-      filed: monthData ? monthData.filed : 0,
-      closed: monthData ? monthData.closed : 0,
-    });
+    const result = [];
+    for (let i = months - 1; i >= 0; i--) {
+      const month = dayjs().subtract(i, "month").format("YYYY-MM");
+      const monthData = data.find((d) => d.month === month);
+      result.push({
+        month,
+        filed: monthData ? monthData.filed : 0,
+        closed: monthData ? monthData.closed : 0,
+      });
+    }
+
+    res.json(result);
   }
-
-  res.json(result);
-});
+);
 
 router.get(
   "/case-type-distribution",
   authenticateToken,
   applyDataScope,
   (req, res) => {
-    let courtFilter = "";
-    const params = [];
+    const scope = buildDataScopeFilter(req, {
+      courtField: "courtId",
+      tableAlias: "",
+    });
 
-    if (req.dataScope.type === "court") {
-      courtFilter = "AND courtId = ?";
-      params.push(req.dataScope.courtId);
-    } else if (req.dataScope.type === "none") {
+    if (scope.isNone) {
       return res.json([]);
     }
+
+    const params = [...scope.params, ...scope.params];
 
     const data = db
       .prepare(
@@ -68,17 +77,17 @@ router.get(
     SELECT 
       type,
       COUNT(*) as count,
-      ROUND(COUNT(*) * 100.0 / (SELECT COUNT(*) FROM cases WHERE 1=1 ${courtFilter}), 2) as percentage
+      ROUND(COUNT(*) * 100.0 / (SELECT COUNT(*) FROM cases WHERE 1=1 ${scope.sql}), 2) as percentage
     FROM cases
-    WHERE 1=1 ${courtFilter}
+    WHERE 1=1 ${scope.sql}
     GROUP BY type
     ORDER BY count DESC
-  `,
+  `
       )
       .all(...params);
 
     res.json(data);
-  },
+  }
 );
 
 router.get(
@@ -86,13 +95,12 @@ router.get(
   authenticateToken,
   applyDataScope,
   (req, res) => {
-    let courtFilter = "";
-    const params = [];
+    const scope = buildDataScopeFilter(req, {
+      courtField: "courtId",
+      tableAlias: "c",
+    });
 
-    if (req.dataScope.type === "court") {
-      courtFilter = "AND c.courtId = ?";
-      params.push(req.dataScope.courtId);
-    } else if (req.dataScope.type === "none") {
+    if (scope.isNone) {
       return res.json({
         total: 0,
         pending: 0,
@@ -107,6 +115,8 @@ router.get(
       });
     }
 
+    const params = [...scope.params];
+
     const statusCounts = db
       .prepare(
         `
@@ -115,14 +125,14 @@ router.get(
       COUNT(*) as count
     FROM restorations r
     LEFT JOIN cases c ON r.caseId = c.id
-    WHERE 1=1 ${courtFilter}
+    WHERE 1=1 ${scope.sql}
     GROUP BY r.status
-  `,
+  `
       )
       .all(...params);
 
     const statusMap = {};
-    statusCounts.forEach(s => {
+    statusCounts.forEach((s) => {
       statusMap[s.status] = s.count;
     });
 
@@ -136,8 +146,8 @@ router.get(
       SUM(CASE WHEN r.status IN ('completed', 'verified') THEN 1 ELSE 0 END) as completed
     FROM restorations r
     LEFT JOIN cases c ON r.caseId = c.id
-    WHERE 1=1 ${courtFilter}
-  `,
+    WHERE 1=1 ${scope.sql}
+  `
       )
       .get(...params);
 
@@ -159,7 +169,7 @@ router.get(
           ? Math.round((totals.completed / totals.total) * 100)
           : 0,
     });
-  },
+  }
 );
 
 router.get("/cross-region-summary", authenticateToken, (req, res) => {
@@ -184,7 +194,7 @@ router.get("/cross-region-summary", authenticateToken, (req, res) => {
     WHERE submittedAt >= date('now', '-' || ? || ' months')
     GROUP BY source, sourceDepartment
     ORDER BY total DESC
-  `,
+  `
     )
     .all(months);
 
@@ -205,15 +215,16 @@ router.get(
   authenticateToken,
   applyDataScope,
   (req, res) => {
-    let courtFilter = "";
-    const params = [];
+    const scope = buildDataScopeFilter(req, {
+      courtField: "courtId",
+      tableAlias: "c",
+    });
 
-    if (req.dataScope.type === "court") {
-      courtFilter = "AND c.courtId = ?";
-      params.push(req.dataScope.courtId);
-    } else if (req.dataScope.type === "none") {
+    if (scope.isNone) {
       return res.json([]);
     }
+
+    const params = [...scope.params];
 
     const data = db
       .prepare(
@@ -242,21 +253,21 @@ router.get(
     FROM courts court
     LEFT JOIN cases c ON court.id = c.courtId
     LEFT JOIN restorations r ON c.id = r.caseId
-    WHERE 1=1 ${courtFilter}
+    WHERE 1=1 ${scope.sql}
     GROUP BY court.id
     ORDER BY filedCount DESC
-  `,
+  `
       )
       .all(...params);
 
-    const result = data.map(item => ({
+    const result = data.map((item) => ({
       ...item,
       closeRate: item.closeRate / 100,
       restorationRate: item.restorationRate / 100,
     }));
 
     res.json(result);
-  },
+  }
 );
 
 router.get("/protection-coverage", authenticateToken, (req, res) => {
@@ -271,7 +282,7 @@ router.get("/protection-coverage", authenticateToken, (req, res) => {
     FROM protection_objects
     GROUP BY type, level
     ORDER BY type, level
-  `,
+  `
     )
     .all();
 
@@ -285,7 +296,7 @@ router.get("/protection-coverage", authenticateToken, (req, res) => {
     FROM protection_objects
     GROUP BY region
     ORDER BY count DESC
-  `,
+  `
     )
     .all();
 
@@ -297,7 +308,7 @@ router.get("/protection-coverage", authenticateToken, (req, res) => {
       COUNT(*) as count
     FROM protection_objects
     GROUP BY status
-  `,
+  `
     )
     .all();
 

@@ -1,8 +1,13 @@
 const express = require("express");
 const db = require("../db");
-const { authenticateToken, applyDataScope } = require("../middleware/auth");
+const { authenticateToken } = require("../middleware/auth");
+const { parsePagination } = require("../middleware/common");
+const { queryWithDataScopeAndPagination } = require("../utils/dataScope");
 
 const router = express.Router();
+
+const DATA_SELECT_PATTERN =
+  "SELECT md.*, mp.name as pointName, mp.type as pointType, mp.region";
 
 router.get("/points", authenticateToken, (req, res) => {
   const { type, region } = req.query;
@@ -33,18 +38,14 @@ router.get("/points/:id", authenticateToken, (req, res) => {
   res.json(point);
 });
 
-router.get("/data", authenticateToken, (req, res) => {
-  const {
-    pointId,
-    type,
-    startTime,
-    endTime,
-    page = 1,
-    pageSize = 50,
-  } = req.query;
-  const offset = (page - 1) * pageSize;
+router.get(
+  "/data",
+  authenticateToken,
+  parsePagination,
+  (req, res) => {
+    const { pointId, type, startTime, endTime } = req.query;
 
-  let sql = `
+    let sql = `
     SELECT md.*, 
            mp.name as pointName,
            mp.type as pointType,
@@ -53,38 +54,35 @@ router.get("/data", authenticateToken, (req, res) => {
     LEFT JOIN monitoring_points mp ON md.pointId = mp.id
     WHERE 1=1
   `;
-  const params = [];
+    const params = [];
 
-  if (pointId) {
-    sql += " AND md.pointId = ?";
-    params.push(pointId);
+    if (pointId) {
+      sql += " AND md.pointId = ?";
+      params.push(pointId);
+    }
+    if (type) {
+      sql += " AND md.type = ?";
+      params.push(type);
+    }
+    if (startTime) {
+      sql += " AND md.monitorTime >= ?";
+      params.push(startTime);
+    }
+    if (endTime) {
+      sql += " AND md.monitorTime <= ?";
+      params.push(endTime);
+    }
+
+    const result = queryWithDataScopeAndPagination(req, sql, params, {
+      recordKey: "data",
+      selectPattern: DATA_SELECT_PATTERN,
+      orderBy: "md.monitorTime DESC",
+      scopeType: "none",
+    });
+
+    res.json(result);
   }
-  if (type) {
-    sql += " AND md.type = ?";
-    params.push(type);
-  }
-  if (startTime) {
-    sql += " AND md.monitorTime >= ?";
-    params.push(startTime);
-  }
-  if (endTime) {
-    sql += " AND md.monitorTime <= ?";
-    params.push(endTime);
-  }
-
-  const countSql = sql.replace(
-    "SELECT md.*, mp.name as pointName, mp.type as pointType, mp.region",
-    "SELECT COUNT(*) as total",
-  );
-  const { total } = db.prepare(countSql).get(...params);
-
-  sql += " ORDER BY md.monitorTime DESC LIMIT ? OFFSET ?";
-  params.push(parseInt(pageSize), offset);
-
-  const data = db.prepare(sql).all(...params);
-
-  res.json({ data, total, page: parseInt(page), pageSize: parseInt(pageSize) });
-});
+);
 
 router.get("/data/latest", authenticateToken, (req, res) => {
   const { pointId, type } = req.query;
@@ -123,7 +121,7 @@ router.get("/data/latest", authenticateToken, (req, res) => {
       WHERE md.pointId = ?
       ORDER BY md.monitorTime DESC
       LIMIT 1
-    `,
+    `
       )
       .get(p.pointId);
 
