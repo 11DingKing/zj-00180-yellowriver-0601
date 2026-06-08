@@ -188,6 +188,8 @@ db.exec(`
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     type TEXT NOT NULL,
     relatedId INTEGER,
+    caseId INTEGER,
+    courtId INTEGER,
     title TEXT NOT NULL,
     message TEXT,
     level TEXT NOT NULL DEFAULT 'medium',
@@ -195,8 +197,23 @@ db.exec(`
     handledAt TEXT,
     handlerId INTEGER,
     remark TEXT,
+    urgeCount INTEGER DEFAULT 0,
+    lastUrgeAt TEXT,
     createdAt TEXT DEFAULT (datetime('now', 'localtime')),
-    FOREIGN KEY (handlerId) REFERENCES users(id)
+    FOREIGN KEY (handlerId) REFERENCES users(id),
+    FOREIGN KEY (caseId) REFERENCES cases(id),
+    FOREIGN KEY (courtId) REFERENCES courts(id)
+  );
+
+  CREATE TABLE IF NOT EXISTS warning_urges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    warningId INTEGER NOT NULL,
+    operatorId INTEGER NOT NULL,
+    type TEXT NOT NULL DEFAULT 'remind',
+    message TEXT,
+    createdAt TEXT DEFAULT (datetime('now', 'localtime')),
+    FOREIGN KEY (warningId) REFERENCES warnings(id),
+    FOREIGN KEY (operatorId) REFERENCES users(id)
   );
 
   CREATE INDEX IF NOT EXISTS idx_cases_court ON cases(courtId);
@@ -210,6 +227,9 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_monitoring_data_time ON monitoring_data(monitorTime);
   CREATE INDEX IF NOT EXISTS idx_warnings_handled ON warnings(handled);
   CREATE INDEX IF NOT EXISTS idx_warnings_type ON warnings(type);
+  CREATE INDEX IF NOT EXISTS idx_warnings_court ON warnings(courtId);
+  CREATE INDEX IF NOT EXISTS idx_warnings_case ON warnings(caseId);
+  CREATE INDEX IF NOT EXISTS idx_warning_urges_warning ON warning_urges(warningId);
 `);
 
 console.log("表结构创建完成，开始插入示例数据...");
@@ -1002,7 +1022,7 @@ const warningLevels = ["high", "medium", "low"];
 const overdueRestorations = db
   .prepare(
     `
-  SELECT r.id, c.caseNumber, c.title
+  SELECT r.id, r.caseId, c.caseNumber, c.title, c.courtId
   FROM restorations r
   LEFT JOIN cases c ON r.caseId = c.id
   WHERE r.deadline < ? 
@@ -1014,12 +1034,14 @@ const overdueRestorations = db
 overdueRestorations.forEach((r) => {
   db.prepare(
     `
-    INSERT INTO warnings (type, relatedId, title, message, level)
-    VALUES (?, ?, ?, ?, ?)
+    INSERT INTO warnings (type, relatedId, caseId, courtId, title, message, level)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     "restoration_overdue",
     r.id,
+    r.caseId,
+    r.courtId,
     "生态修复逾期预警",
     `案件「${r.caseNumber} ${r.title}」的生态修复义务已逾期，截止日期已过，请及时督办。`,
     "high",
