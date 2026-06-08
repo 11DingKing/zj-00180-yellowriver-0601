@@ -1,4 +1,4 @@
-import React, { useState, useCallback } fro"react";
+import React, { useState, useCallback } from "react";
 import {
   Row,
   Col,
@@ -292,44 +292,4 @@ function ClueList() {
   );
 }
 
-export default ClueList;on value="other">其他</Option>
-                </Select>
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item
-                name="sourceDepartment"
-                label="提交部门"
-                rules={[{ required: true, message: '请输入部门名称' }]}
-              >
-                <Input placeholder="请输入部门名称" />
-              </Form.Item>
-            </Col>
-          </Row>
-          <Form.Item
-            name="description"
-            label="线索详情"
-            rules={[{ required: true, message: '请输入线索详情' }]}
-          >
-            <TextArea
-              rows={4}
-              placeholder="请详细描述线索内容，包括时间、地点、涉及人员等信息"
-            />
-          </Form.Item>
-          <Form.Item>
-            <Space>
-              <Button type="primary" htmlType="submit">
-                提交
-              </Button>
-              <Button onClick={() => setCreateModalVisible(false)}>
-                取消
-              </Button>
-            </Space>
-          </Form.Item>
-        </Form>
-      </Modal>
-    </div>
-  )
-}
-
-export default ClueList
+export default ClueList;

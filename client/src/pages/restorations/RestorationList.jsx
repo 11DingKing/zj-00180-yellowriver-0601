@@ -1,4 +1,4 @@
-import React, { useState, useCallback } fro"react";
+import React, { useState, useCallback } from "react";
 import {
   Row,
   Col,
@@ -345,50 +345,4 @@ function RestorationList() {
   );
 }
 
-export default RestorationList;& (
-          <div style={{ marginBottom: 16 }}>
-            <div>案件: {selectedRestoration.caseNumber}</div>
-            <div>
-              应赔偿: ¥{selectedRestoration.amount} 万元
-            </div>
-            <div>
-              已到账: ¥{selectedRestoration.paidAmount || 0} 万元
-            </div>
-            <div>
-              待缴纳: ¥
-              {selectedRestoration.amount -
-                (selectedRestoration.paidAmount || 0)}{' '}
-              万元
-            </div>
-          </div>
-        )}
-        <Form form={form} layout="vertical" onFinish={handlePayment}>
-          <Form.Item
-            name="paidAmount"
-            label="本次到账金额（万元）"
-            rules={[{ required: true, message: '请输入金额' }]}
-          >
-            <InputNumber
-              style={{ width: '100%' }}
-              min={0}
-              step={0.01}
-              placeholder="请输入到账金额"
-            />
-          </Form.Item>
-          <Form.Item>
-            <Space>
-              <Button type="primary" htmlType="submit">
-                确认
-              </Button>
-              <Button onClick={() => setPaymentModalVisible(false)}>
-                取消
-              </Button>
-            </Space>
-          </Form.Item>
-        </Form>
-      </Modal>
-    </div>
-  )
-}
-
-export default RestorationList
+export default RestorationList;

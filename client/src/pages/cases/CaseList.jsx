@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCal"react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   Row,
   Col,
@@ -403,54 +403,4 @@ function CaseList() {
   );
 }
 
-export default CaseList;12}>
-              <Form.Item
-                name="filingDate"
-                label="立案日期"
-                rules={[{ required: true, message: '请选择立案日期' }]}
-              >
-                <DatePicker style={{ width: '100%' }} />
-              </Form.Item>
-            </Col>
-          </Row>
-          <Row gutter={16}>
-            <Col span={12}>
-              <Form.Item
-                name="plaintiff"
-                label="原告"
-                rules={[{ required: true, message: '请输入原告' }]}
-              >
-                <Input placeholder="请输入原告" />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item
-                name="defendant"
-                label="被告"
-                rules={[{ required: true, message: '请输入被告' }]}
-              >
-                <Input placeholder="请输入被告" />
-              </Form.Item>
-            </Col>
-          </Row>
-          <Form.Item name="amount" label="涉案金额（万元）">
-            <Input type="number" placeholder="请输入涉案金额" />
-          </Form.Item>
-          <Form.Item name="description" label="案情描述">
-            <Input.TextArea rows={3} placeholder="请输入案情描述" />
-          </Form.Item>
-          <Form.Item>
-            <Space>
-              <Button type="primary" htmlType="submit">
-                创建
-              </Button>
-              <Button onClick={() => setCreateModalVisible(false)}>取消</Button>
-            </Space>
-          </Form.Item>
-        </Form>
-      </Modal>
-    </div>
-  )
-}
-
-export default CaseList
+export default CaseList;
